@@ -8,7 +8,7 @@ from urllib.error import HTTPError
 
 from ingest import pipeline
 from ingest.__main__ import main
-from ingest.sources import MINUTES, PINNED, choose, validate
+from ingest.sources import INDEX, MINUTES, PINNED, Source, choose, validate
 
 
 class PipelineTests(unittest.TestCase):
@@ -89,7 +89,21 @@ class PipelineTests(unittest.TestCase):
         current = json.loads((self.root / "reports" / "cea-2026-11.json").read_text())
         self.assertEqual(current, second)
         row = json.loads((self.root / second["records"]).read_text())
-        self.assertEqual(row["source"], self.cea.url + "#page=2")
+        self.assertEqual((row["source"], row["page"]), (INDEX["cea"], 2))
+
+    def test_cea_rotating_links_do_not_duplicate_records(self):
+        updated = Source("cea", self.cea.edition, self.cea.url.rsplit("/", 1)[0]
+                         + "/00000000-1111-2222-3333-444444444444")
+        cover = "Under Construction Tariff Based Competitive Bidding November, 2026"
+        line = "S-K 765kV D/C line    Adani   95    May-24 Jun-26 Sep-26   80 66 40 0.00"
+        with patch("ingest.pipeline.download", return_value=b"%PDF-1.7 example"), \
+             patch("ingest.pipeline.extract", return_value=("test", [(1, cover), (2, line)])):
+            first = pipeline.ingest(self.cea, self.root)
+            second = pipeline.ingest(updated, self.root)
+        self.assertEqual(first["records"], second["records"])
+        self.assertEqual(first["first_seen_utc"], second["first_seen_utc"])
+        self.assertEqual(second["url"], updated.url)
+        self.assertEqual(len(list(self.root.rglob("*.jsonl"))), 1)
 
     def test_independent_failures(self):
         with patch("ingest.__main__.ingest", side_effect=ValueError("No rows")) as run, \
