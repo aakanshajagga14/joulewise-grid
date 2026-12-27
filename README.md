@@ -32,11 +32,11 @@ python -m pip install -r requirements.txt
 python -m ingest
 ```
 
-This fetches [CTUIL WR meeting 50](https://www.ctuil.in/uploads/ists_joint_coordination_meetings/minutes/177078949838MoM_50th%20JCC_WR.pdf) and [CEA November 2026](https://cea.nic.in/api/dashboardReports/download-pdf/en/f7e477ba-9327-42a9-a4ac-9c74a1aa3f80) directly. Chromium is only required for discovery. For offline runs, put copies named `ctuil-wr-50.pdf` and `cea-2026-11.pdf` under a local `raw/` directory and use `python -m ingest --offline raw`.
+This fetches [CTUIL WR meeting 50](https://www.ctuil.in/uploads/ists_joint_coordination_meetings/minutes/177078949838MoM_50th%20JCC_WR.pdf) and [CEA November 2026](https://cea.nic.in/api/dashboardReports/download-pdf/en/f7e477ba-9327-42a9-a4ac-9c74a1aa3f80) directly. Chromium is only required for discovery. If the fixed CEA link expires, use `--latest` for the current report or supply the specified PDFs offline to reproduce this edition. For offline runs, put copies named `ctuil-wr-50.pdf` and `cea-2026-11.pdf` under a local `raw/` directory and use `python -m ingest --offline raw`.
 
 ## Inspect the results
 
-The default output directory is `.grid-data/`. Look in `reports/` for one JSON manifest per edition. Its `records` field points to newline-delimited JSON relative to the output directory. Each record contains the source URL with a PDF page, a document SHA-256 digest and a list of review flags. To see one example per feed after a run, use
+The default output directory is `.grid-data/`. Look in `reports/` for one JSON manifest per edition. Its `records` field points to newline-delimited JSON relative to the output directory. Each record contains a source URL, a one-based PDF page, a document SHA-256 digest and a list of review flags. CEA can issue new download links for the same document. CEA rows cite the stable report index and the manifest stores the actual download URL. Use the edition, digest and page to find the original evidence if a link expires. To see one example per feed after a run, use
 
 ```sh
 python - <<'PY'
