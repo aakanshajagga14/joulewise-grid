@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import cea, ctuil
-from .sources import validate
+from .sources import INDEX, validate
 
 LIMIT = 64 * 1024 * 1024
 SCHEMA = 1
@@ -119,7 +119,10 @@ def ingest(source, root, offline=None):
     for row in parser.parse(pages):
         if source.feed == "cea" and ("@" in row["asset"] or re.search(r"\b\d{9,}\b", row["asset"])):
             continue
-        row.update(source=source.url + "#page=" + str(row["page"]), document_sha256=sha,
+        # CEA issues different download UUIDs for the same PDF. Keep the
+        # retrieved URL in the manifest and use stable citations in the rows.
+        citation = INDEX["cea"] if source.feed == "cea" else source.url + "#page=" + str(row["page"])
+        row.update(source=citation, document_sha256=sha,
                    feed=source.feed, edition=source.edition, schema=SCHEMA)
         unique.setdefault(encoded(row), row)
     if not unique:
