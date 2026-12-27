@@ -1,0 +1,11 @@
+application_id,block,station,mw,known_on,kind,event_date,source
+1200003331,600MW,Khavda-II,600,2025-12-03,schedule,2025-12-31,https://www.ctuil.in/uploads/ists_joint_coordination_meetings/minutes/176476660495Minutes%20of%20Meeting_49th%20JCC_WR.pdf#page=92
+1200003331,600MW,Khavda-II,600,2026-02-10,effective,2026-01-02,https://ctuil.in/uploads/ists_joint_coordination_meetings/minutes/177078949838MoM_50th%20JCC_WR.pdf#page=91
+1200003953,500MW,Khavda-II,500,2025-12-03,schedule,2025-12-31,https://www.ctuil.in/uploads/ists_joint_coordination_meetings/minutes/176476660495Minutes%20of%20Meeting_49th%20JCC_WR.pdf#page=96
+1200003953,500MW,Khavda-II,500,2026-02-10,effective,2026-01-02,https://ctuil.in/uploads/ists_joint_coordination_meetings/minutes/177078949838MoM_50th%20JCC_WR.pdf#page=95
+0230700005,1000MW,Khavda-II,1000,2025-12-03,schedule,2025-12-31,https://www.ctuil.in/uploads/ists_joint_coordination_meetings/minutes/176476660495Minutes%20of%20Meeting_49th%20JCC_WR.pdf#page=93
+0230700005,1000MW,Khavda-II,1000,2026-02-10,schedule,2026-02-15,https://ctuil.in/uploads/ists_joint_coordination_meetings/minutes/177078949838MoM_50th%20JCC_WR.pdf#page=92
+2200000190,100MW,Jam Khambhaliya,100,2025-12-03,schedule,2025-12-31,https://www.ctuil.in/uploads/ists_joint_coordination_meetings/minutes/176476660495Minutes%20of%20Meeting_49th%20JCC_WR.pdf#page=32
+2200000190,100MW,Jam Khambhaliya,100,2026-02-10,effective,2025-12-31,https://ctuil.in/uploads/ists_joint_coordination_meetings/minutes/177078949838MoM_50th%20JCC_WR.pdf#page=33
+230700018,53MW,Jam Khambhaliya,53,2025-12-03,schedule,2025-12-31,https://www.ctuil.in/uploads/ists_joint_coordination_meetings/minutes/176476660495Minutes%20of%20Meeting_49th%20JCC_WR.pdf#page=34
+230700018,53MW,Jam Khambhaliya,53,2026-02-10,effective,2025-12-31,https://ctuil.in/uploads/ists_joint_coordination_meetings/minutes/177078949838MoM_50th%20JCC_WR.pdf#page=35
