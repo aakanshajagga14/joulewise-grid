@@ -9,6 +9,8 @@ Track when Indian transmission infrastructure is expected to be ready and when d
 
 **Every extracted row is a candidate.** A line's construction target cannot establish a plant's connection date. The two feeds have no automatic join. The separate [benchmark](BENCHMARK.md) scores dated forecasts against a reviewed ledger.
 
+**[Replay five agent tool calls offline](demos/agent_replay/)** to see how a real citation can give away a future answer. Run `python3 -m demos.agent_replay.replay --trace` from the repository root with Python 3.9+ and no extra packages.
+
 ## Get started
 
 Use Python 3.12 or later. Installation is isolated in a virtual environment.
