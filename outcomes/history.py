@@ -123,6 +123,13 @@ def number(s):
     return ''
 
 
+def connectivity_alias(category, name):
+    if not compact(category).startswith('deemedgna'):
+        return ''
+    ids=set(re.findall(r'\bConnectivity\s*:\s*(\d{9,13})\b',name,re.I))
+    return ids.pop() if len(ids)==1 else ''
+
+
 def layout(header, kind):
     def col(test):
         return next((i for i, name in enumerate(header) if test(name)), None)
@@ -132,8 +139,11 @@ def layout(header, kind):
         def observed(x):
             return ('madeeffective' in x and not x.split('madeeffective')[0].endswith('tobe')
                     and not any(word in x for word in ('expected','anticipated','proposed','likely')))
-        fields.update(mw=col(lambda x:observed(x) and 'mw' in x),
-                      event=col(lambda x:observed(x) and 'mw' not in x and
+        def unique(test):
+            indices=[i for i,x in enumerate(header) if test(x)]
+            return indices[0] if len(indices)==1 else None
+        fields.update(mw=unique(lambda x:observed(x) and 'mw' in x),
+                      event=unique(lambda x:observed(x) and 'mw' not in x and
                                 ('date' in x or x=='connectivitygnamadeeffectivetobemadeeffective')),
                       status=col(lambda x:'connectivitystatus' in x))
     else:
@@ -142,6 +152,11 @@ def layout(header, kind):
             fields['event']=col(lambda x:'expecteddate' in x and ('effective' in x or x=='expecteddate'))
         else:
             fields['status']=col(lambda x:x in ('connectivitystatus','status') or x.startswith(('statuseffectivenoteffective','statuseffectiveparteffective')))
+    if kind=='register':
+        category=col(lambda x:x=='category')
+        name=col(lambda x:x in ('nameofapplicant','applicantname'))
+        if category is not None and name is not None:
+            fields.update(category=category,name=name)
     return fields if None not in fields.values() else None
 
 
@@ -170,7 +185,7 @@ def monthly(raw,kind,label):
                                      (not headers and len(quick[0]) in schemas)))
             if use_grid:
                 tables=[quick]
-            elif kind=='audit' or p==1 or schemas:
+            elif kind=='audit' or p==1 or schemas or headers:
                 tables=[t.extract() for t in page.find_tables(strategy='lines').tables]
             else:
                 tables=[]
@@ -208,7 +223,8 @@ def monthly(raw,kind,label):
                     if not station or len(station)>90 or region not in ('NR','WR','ER','NER','SR') or not mw or (kind!='register' and not event):
                         stats['incomplete']+=1
                         continue
-                    rows.append(dict(app=key,station=station,region=region,mw=mw,event=event,
+                    alias=connectivity_alias(obj.get('category',''),obj.get('name',''))
+                    rows.append(dict(app=key,alias=alias,station=station,region=region,mw=mw,event=event,
                                      status=status,page=p,row=i,asof=period(label,kind)))
         count=len(doc)
     if sample and not rows:
