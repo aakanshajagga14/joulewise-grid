@@ -23,6 +23,13 @@ END = date(2026, 11, 30)
 IST = timezone(timedelta(hours=5, minutes=30))
 HEADERS = {'User-Agent': 'Joulewise-Grid/0.3 (+https://github.com/aakanshajagga14/joulewise-grid)'}
 JCC = [
+    "174134339900Minutes%20of%2046th%20JCC%20meeting%20of%20WR.PDF",
+    "173199138625Letter%20and%20Minutes%20of%2045th%20JCC%20meeting%20of%20WR.pdf",
+    "174177726242Letter_MoM_32nd%20JCC_NR.pdf",
+    "173190636867Letter%20and%20Minutes%20of%2031st%20JCC%20meeting%20of%20NR.pdf",
+    "174791510571Letter%20and%20Minutes%20of%2049th%20JCC%20of%20SR.PDF",
+    "174045926741Letter%20and%20Minutes%20of%2048th%20JCC%20of%20SR.PDF",
+    "173199144234Letter%20and%20Minutes%20of%2047th%20JCC%20meeting%20of%20SR.pdf",
     "179241493513MoM_53rd%20JCC_WR.pdf",
     "178489915499MoM_52nd%20JCC_WR.pdf",
     "177695445167MoM_51st%20JCC_WR.pdf",
@@ -122,15 +129,19 @@ def layout(header, kind):
     fields = dict(app=col(lambda x:'applicationid' in x), region=col(lambda x:x=='region'),
                   station=col(lambda x:'substation' in x))
     if kind=='audit':
-        fields.update(mw=col(lambda x:'madeeffective' in x and 'mw' in x and 'tobemade' not in x[:15]),
-                      event=col(lambda x:'madeeffective' in x and 'date' in x),
+        def observed(x):
+            return ('madeeffective' in x and not x.split('madeeffective')[0].endswith('tobe')
+                    and not any(word in x for word in ('expected','anticipated','proposed','likely')))
+        fields.update(mw=col(lambda x:observed(x) and 'mw' in x),
+                      event=col(lambda x:observed(x) and 'mw' not in x and
+                                ('date' in x or x=='connectivitygnamadeeffectivetobemadeeffective')),
                       status=col(lambda x:'connectivitystatus' in x))
     else:
         fields.update(mw=col(lambda x:'connectivitymw' in x or 'presentconnectivity' in x or 'connectivitydeemedgna' in x))
         if kind=='forecast':
             fields['event']=col(lambda x:'expecteddate' in x and ('effective' in x or x=='expecteddate'))
         else:
-            fields['status']=col(lambda x:x=='connectivitystatus' or x.startswith('statuseffectivenoteffective'))
+            fields['status']=col(lambda x:x in ('connectivitystatus','status') or x.startswith(('statuseffectivenoteffective','statuseffectiveparteffective')))
     return fields if None not in fields.values() else None
 
 
@@ -218,7 +229,7 @@ def load(item):
             raise ValueError('Wrong media type')
         if kind=='jcc':
             name=url.upper()
-            region=next(v for v in ('WR','NR','SR') if v in name.split('/')[-1])
+            region='NR' if label=='176361432771' else next(v for v in ('WR','NR','SR') if v in name.split('/')[-1])
             with pymupdf.open(stream=raw,filetype='pdf') as doc:
                 rows,details=jcc_rows(doc,region,day)
                 print('MINUTES',label,region,len(rows),details)
