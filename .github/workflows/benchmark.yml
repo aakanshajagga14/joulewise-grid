@@ -1,0 +1,55 @@
+name: Grid benchmarks
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'benchmarks/**'
+      - '.github/workflows/benchmark.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tests -v
+      - run: python -m unittest discover -s benchmarks -v
+  benchmark:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        job: [ctuil, cea, wr52, wr53]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - if: matrix.job == 'cea'
+        run: |
+          python -m pip install -r requirements-live.txt
+          python -m playwright install --with-deps chromium
+      - name: Run benchmark in memory
+        run: python -m benchmarks.run ${{ matrix.job }}
+      - name: Save summary and structured results only
+        uses: actions/upload-artifact@v6
+        with:
+          name: benchmark-${{ matrix.job }}
+          path: |
+            build/${{ matrix.job }}/summary.md
+            build/${{ matrix.job }}/results.json
+          retention-days: 30
+          if-no-files-found: error
