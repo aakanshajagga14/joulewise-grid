@@ -1,17 +1,17 @@
 """Rebuild a narrow historical ledger in ephemeral GitHub Actions storage."""
 import concurrent.futures as futures
-import csv
+import calendar
+from cells import grid, jcc_rows
+from scoring import report
 import hashlib
 import json
-import os
 import re
-import subprocess
 import time
-from collections import Counter, defaultdict
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
-from urllib.parse import urljoin, urlsplit, unquote
+from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 import requests
@@ -126,12 +126,23 @@ def layout(header, kind):
                       event=col(lambda x:'madeeffective' in x and 'date' in x),
                       status=col(lambda x:'connectivitystatus' in x))
     else:
-        fields.update(mw=col(lambda x:'connectivitymw' in x or 'presentconnectivity' in x))
+        fields.update(mw=col(lambda x:'connectivitymw' in x or 'presentconnectivity' in x or 'connectivitydeemedgna' in x))
         if kind=='forecast':
-            fields['event']=col(lambda x:'expecteddate' in x and 'effective' in x)
+            fields['event']=col(lambda x:'expecteddate' in x and ('effective' in x or x=='expecteddate'))
         else:
-            fields['status']=col(lambda x:'connectivitystatus' in x)
+            fields['status']=col(lambda x:x=='connectivitystatus' or x.startswith('statuseffectivenoteffective'))
     return fields if None not in fields.values() else None
+
+
+def period(label, kind):
+    if kind=='audit':
+        return day(label)
+    s=compact(label)
+    for i,m in enumerate(calendar.month_abbr[1:],1):
+        if s.startswith(m.lower()) and s[-2:].isdigit():
+            yr=int(s[-2:])+2000
+            return date(yr,i,calendar.monthrange(yr,i)[1]).isoformat()
+    return ''
 
 
 def monthly(raw,kind,label):
@@ -141,14 +152,24 @@ def monthly(raw,kind,label):
     sample=''
     with pymupdf.open(stream=raw, filetype='pdf') as doc:
         for p,page in enumerate(doc,1):
-            tables=page.find_tables(strategy='lines').tables
-            for table in tables:
-                content=table.extract()
+            quick=grid(page)
+            headers=[list(map(compact,row)) for row in quick[:4]
+                     if any('applicationid' in compact(cell) for cell in row)]
+            use_grid=bool(quick and (any(layout(h,kind) for h in headers) or
+                                     (not headers and len(quick[0]) in schemas)))
+            if use_grid:
+                tables=[quick]
+            elif kind=='audit' or p==1 or schemas:
+                tables=[t.extract() for t in page.find_tables(strategy='lines').tables]
+            else:
+                tables=[]
+            for content in tables:
                 for i,row in enumerate(content,1):
                     values=[' '.join((s or '').split()) for s in row]
                     if any('applicationid' in compact(s) for s in values):
                         header=list(map(compact,values))
                         fields=layout(header,kind)
+                        schemas.pop(len(row),None)
                         if fields:
                             schemas[len(row)]=fields
                         elif not sample:
@@ -160,7 +181,7 @@ def monthly(raw,kind,label):
                         continue
                     obj={k:values[v] for k,v in schema.items()}
                     key=re.sub(r'\s','',obj['app'])
-                    if not re.fullmatch(r'[0-9]{9,10}',key):
+                    if not re.fullmatch(r'[0-9]{9,13}',key):
                         stats['id']+=1
                         continue
                     station,region=compact(obj['station']),obj['region'].upper()
@@ -176,53 +197,13 @@ def monthly(raw,kind,label):
                     if not station or len(station)>90 or region not in ('NR','WR','ER','NER','SR') or not mw or (kind!='register' and not event):
                         stats['incomplete']+=1
                         continue
-                    rows.append(dict(app=key,station=station,region=region,mw=mw,event=event,status=status,page=p,row=i))
+                    rows.append(dict(app=key,station=station,region=region,mw=mw,event=event,
+                                     status=status,page=p,row=i,asof=period(label,kind)))
         count=len(doc)
     if sample and not rows:
         print('SCHEMA',kind,label,sample)
     print('TABLE',kind,label,count,len(rows),dict(stats))
     return rows
-
-
-def jcc(raw, label):
-    rawtext = subprocess.run(['pdftotext','-layout','-','-'],input=raw,stdout=subprocess.PIPE,
-                             stderr=subprocess.DEVNULL,check=True,timeout=85).stdout.decode('utf8','replace')
-    groups=[]
-    lines=[]
-    for p,text in enumerate(rawtext.split(chr(12)),1):
-        for line in text.splitlines():
-            if re.match(r'^\s{0,15}\d{1,3}[.)]?(?:\s{2,}|$)',line) and lines:
-                groups.append(lines)
-                lines=[]
-            if line.strip():
-                lines.append((p,line.rstrip()))
-    groups.append(lines)
-    dates=r'(\d{1,2}[./-]\d{1,2}[./-]20\d\d)'
-    out=[]
-    for group in groups:
-        if not group or group[-1][0]-group[0][0]>4:
-            continue
-        width=max(len(s) for _,s in group)
-        if width < 100:
-            continue
-        left=' '.join(s[:int(width*.34)].strip() for _,s in group)
-        ids=set(re.findall(r'(?<!\d)([012]\d{8,9})(?!\d)',left))
-        if not ids:
-            continue
-        hits=set()
-        for frac in (0, .46, .56, .61, .66, .70, .74):
-            col=' '.join(s[int(width*frac):].strip() for _,s in group).lower()
-            col=' '.join(col.split())
-            for match in re.finditer(r'(?:made\s+)?effective\s*(?:from|on|w\.?\s*e\.?\s*f\.?|with effect from)\s*[:.-]?\s*'+dates,col):
-                before=col[max(0,match.start()-130):match.start()]
-                if not re.search('connectivity|gna',before) or re.search(r'likely|proposed|tentative|to be |may be |shall be |would be |expected|interim|not ',before[-85:]):
-                    continue
-                if day(match[1]):
-                    hits.add(day(match[1]))
-        if len(hits)==1:
-            out.append(dict(ids=sorted(ids),event=hits.pop(),page=group[0][0],last_page=group[-1][0]))
-    print('MINUTES',label,len(out))
-    return out
 
 
 def load(item):
@@ -235,7 +216,14 @@ def load(item):
         raw=fetch(url)
         if not raw.startswith(b'%PDF-'):
             raise ValueError('Wrong media type')
-        rows=jcc(raw,label) if kind=='jcc' else monthly(raw,kind,label)
+        if kind=='jcc':
+            name=url.upper()
+            region=next(v for v in ('WR','NR','SR') if v in name.split('/')[-1])
+            with pymupdf.open(stream=raw,filetype='pdf') as doc:
+                rows,details=jcc_rows(doc,region,day)
+                print('MINUTES',label,region,len(rows),details)
+        else:
+            rows=monthly(raw,kind,label)
         return dict(kind=kind,label=label,url=url,sha256=hashlib.sha256(raw).hexdigest(),
                     upload=stamp.isoformat(),rows=rows)
     except Exception as exc:
@@ -249,78 +237,27 @@ def collect():
         inputs.extend(index(kind,path))
     inputs.extend(('jcc',f[:12],urljoin(BASE,'uploads/ists_joint_coordination_meetings/minutes/'+f)) for f in JCC)
     inputs=list({item[2]:item for item in inputs}.values())
+    def include(item):
+        kind,label,url=item
+        t=re.search(r'/(1[6-8]\d{8})\d{1,3}',url)
+        if not t:
+            return False
+        uploaded=datetime.fromtimestamp(int(t[1]),IST).date()
+        if not date(2024,10,1)<=uploaded<=END:
+            return False
+        return kind=='jcc' or bool(period(label,kind))
+    inputs=[item for item in inputs if include(item)]
     print('SOURCE COUNT',len(inputs))
     with futures.ProcessPoolExecutor(max_workers=3) as pool:
         data=list(pool.map(load,inputs))
     return data
 
-
-def evidence(data):
-    forecasts=defaultdict(list)
-    statuses=defaultdict(list)
-    actuals=defaultdict(list)
-    letters=[]
-    for src in data:
-        for row in src['rows']:
-            obj=dict(row,upload=src['upload'],source=src['url']+'#page='+str(row['page']))
-            if src['kind']=='jcc':
-                letters.append(obj)
-            else:
-                mapping={'forecast':forecasts,'register':statuses,'audit':actuals}[src['kind']]
-                mapping[row['app']].append(obj)
-    print('UNIQUE',len(forecasts),len(statuses),len(actuals),len(letters))
-    print('STATUS',Counter(r['status'] for records in statuses.values() for r in records))
-    # One application per case. Exclude ambiguous MW histories and multiple date claims.
-    for letter in letters:
-        ids=set(letter['ids']) & (set(statuses)|set(forecasts))
-        if len(ids)==1:
-            app=ids.pop()
-            if len(letter['ids'])==1 and letter['event']<=letter['upload']:
-                actuals[app].append(dict(letter,app=app))
-    print('DATED APPLICATIONS',len(actuals))
-    return forecasts,statuses,actuals
-
-
-def match(data):
-    forecasts,statuses,actuals=evidence(data)
-    pairs=[]
-    for app,options in sorted(forecasts.items()):
-        if len({(x['mw'],x['region'],x['station']) for x in options})!=1:
-            continue
-        options=sorted(options,key=lambda r:r['upload'])
-        eligible=[r for r in options if 7<=(date.fromisoformat(r['event'])-date.fromisoformat(r['upload'])).days<=180 and r['event']<='2026-08-31']
-        if not eligible:
-            continue
-        base=eligible[0]
-        if len({r['event'] for r in options if r['upload']==base['upload']})!=1:
-            continue
-        ref=[r for r in statuses[app] if r['mw']==base['mw'] and r['region']==base['region']]
-        if any(r['upload']<=base['upload'] and r['status']=='effective' for r in ref):
-            continue
-        pos=[r for r in ref if r['status']=='effective']
-        obs=[r for r in actuals[app] if r.get('mw',base['mw'])==base['mw'] and r.get('region',base['region'])==base['region']]
-        label='pending'
-        actual=''
-        if pos:
-            label='status_only'
-        if len({r['event'] for r in obs})==1:
-            d=obs[0]['event']
-            if base['upload']<d<=END.isoformat() and any(r['upload']>=d for r in pos):
-                actual=d
-                label='dated_match'
-        pairs.append(dict(app=app,mw=base['mw'],station=base['station'],region=base['region'],
-                          as_of=base['upload'],official=base['event'],label=label,actual=actual,
-                          forecast_source=base['source'],events=obs,confirmed=pos[:1]))
-    print('PAIRED',Counter(r['label'] for r in pairs))
-    return pairs
-
-
 if __name__=='__main__':
     OUT.mkdir(exist_ok=True)
     data=collect()
-    pairs=match(data)
-    (OUT/'cases.json').write_text(json.dumps(pairs))
-    (OUT/'sources.json').write_text(json.dumps([{k:v for k,v in d.items() if k!='rows'} for d in data]))
+    for kind in ('forecast','register','audit','jcc'):
+        src=[s for s in data if s['kind']==kind]
+        print('COVERAGE',kind, len(src),'sources',sum(bool(s['rows']) for s in src),'usable',sum(len(s['rows']) for s in src),'rows')
+    (OUT/'sources.json').write_text(json.dumps([{k:v for k,v in d.items() if k!='rows'}|{'count':len(d['rows'])} for d in data]))
     (OUT/'observations.json').write_text(json.dumps(data,separators=(',',':')))
-    if not pairs:
-        raise SystemExit('No eligible cases')
+    report(data,OUT)
