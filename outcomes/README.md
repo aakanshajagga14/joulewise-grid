@@ -1,0 +1,11 @@
+# Dated connections study
+
+[Run or inspect the hosted replay](https://github.com/aakanshajagga14/joulewise-grid/actions/workflows/history.yml). GitHub runners do the downloading and parsing. The JSON files are derived records with evidence links. No local environment is required.
+
+## Evaluation rules
+
+* One application, one prediction. Freeze the first [CTUIL expected connectivity](https://www.ctuil.in/regenerators) date issued with 7 to 180 days of lead and due by 31 August 2026. Allow three more months for outcomes, through 30 November. Use the leading timestamp in the publisher's file name in Indian time as a proxy for availability. It does not prove the exact publication time.
+* Separate [register status](https://www.ctuil.in/gna2022updates) from actual dates. Neither a grant's firm start nor the commissioning of a generator establishes effective connectivity. Require a dated effectiveness statement in a [compliance table](https://www.ctuil.in/Revocation) or [coordination minutes](https://www.ctuil.in/ists-joint-coordination-meeting), plus a matching effective register entry. Check the evidence pages before using these automatic matches in decisions. The compliance sample alone overrepresents projects at risk.
+* Compare the original official schedule with a fixed 30-day contingency on the same confirmed cases. This is an inexpensive first challenger with no fitted parameters. The primary evaluation uses forecasts issued from 1 January 2026 onward. Exclude the previously examined WR50 sample, Fatehgarh-II and Gadag from this test. Keep earlier predictions separate. Do not use a revision or an eventual outcome as a model input.
+* Measure absolute calendar-day error, equally weighted per application. Relative improvement is 100 times one minus challenger MAE divided by official MAE. No percentage when the reference error is zero. The gates are at least 100 dated outcomes and a 20% reduction. Also show the number of stations, shared effective dates and missing outcomes. Related projects can move together. Conditional results may understate long delays.
+* A later status without an exact date can help verify coverage, but it cannot enter the error comparison. Never infer a date from the month the status changed or from a missing record. Treat the replay as retrospective, with no claim of live forecast performance.
