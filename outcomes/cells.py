@@ -78,6 +78,21 @@ def clauses(text, day):
                 yield (cap(m[1]) if i<2 else '',d)
 
 
+def applicant_id(text):
+    # Ignore explicitly labelled parent references only after a primary ID.
+    ids=r'(?<!\d)(\d{9,13})(?!\d)'
+    parent=r'earlier\s*lta|previous\s*lta|\blta\s*[:\-]?\s*(?=\d{9})|\(\s*\d+(?:\.\d+)?\s*MW\s+out\s+of\b'
+    primary=re.split(parent,text,flags=re.I)[0]
+    found=set(re.findall(ids,primary))
+    return found.pop() if len(found)==1 else ''
+
+
+def applicant_column(row,region):
+    if region=='SR' and 'connectivityappl' in norm(row[2]) and not re.search(r'\d{9}',row[1]):
+        return 2
+    return 2 if region=='NR' else 1
+
+
 def jcc_rows(doc,region,day):
     # Each serial anchors a table row. Combine only consecutive continuation cells.
     last=None
@@ -102,13 +117,11 @@ def jcc_rows(doc,region,day):
         if not any('effective' in s.lower() for s in row):
             continue
         details['text']+=1
-        applicant=2 if region=='NR' else 1
-        identity=re.split(r'earlier\s*lta|previous\s*lta',row[applicant],flags=re.I)[0]
-        ids=set(re.findall(r'(?<!\d)(\d{9,13})(?!\d)',identity))
-        if len(ids)!=1:
+        applicant=applicant_column(row,region)
+        identifier=applicant_id(row[applicant])
+        if not identifier:
             continue
         details['id']+=1
-        identifier=ids.pop()
         quantity=row[applicant+1].strip().lower()
         m=re.match(r'^([\d,]+(?:\.\d+)?)\s*(?:mw\b|$)',quantity)
         rowmw=cap(m[1]) if m else ''
@@ -117,7 +130,7 @@ def jcc_rows(doc,region,day):
             for stated,d in clauses(cell,day):
                 if stated and rowmw and stated!=rowmw:
                     continue
-                if not stated and (not rowmw or re.search('partial|out of|partly|tranche',cell,re.I)):
+                if re.search(r'\b(?:partial|partly|tranche|out of)\b',cell,re.I) or (not stated and not rowmw):
                     continue
                 mw=stated or rowmw
                 matches.add((mw,d))
@@ -128,5 +141,5 @@ def jcc_rows(doc,region,day):
             continue
         details['matched']+=1
         output.append(dict(ids=[identifier],mw=mw,region=region,event=d,page=first,last_page=end,
-                           station=norm(row[1])[:65] if region=='NR' else '',row=row[0].strip()))
+                           station=norm(row[1])[:65] if applicant==2 else '',row=row[0].strip()))
     return output,dict(details)
