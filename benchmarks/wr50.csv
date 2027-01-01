@@ -1,0 +1,14 @@
+application_id,mw,station,event_date,row,id_page,date_page,parser_detected,remarks
+2200000086,100,Pachora,2026-03-31,46,68,68,1,Shared DTL with 81 MW tranche
+2200000342,81,Pachora,2026-03-31,46,68,68,1,Shared DTL with 100 MW tranche
+2200000356,76.8,Pachora,2026-03-31,47,69,69,1,Decimal MW confirmed in grantee capacity column
+2200000404,186,Pachora,2026-03-31,48,70,70,1,Next heading on next page is Neemuch
+1200002678,417,Khavda-I,2026-02-15,52,74,76,0,Starts 1 Oct 2026 per grant and earlier likely date shown. Do not conflate 500 or 1083 MW
+230700006,1000,Khavda-I,2026-02-15,54,80,80,1,Nine-digit ID as printed
+0230700007,1000,Khavda-I,2026-02-15,55,81,82,1,Leading zero as printed
+0230700008,1050,Khavda-I,2026-02-15,56,83,84,1,Separate 250 MW application has a different date
+0230700005,1000,Khavda-II,2026-02-15,61,92,92,1,GSECL 1000 MW tranche only
+2200001148,300,Solapur (PG),2026-03-31,83,125,125,1,Generation target 31 Aug 2026
+2200001158,700,Solapur (PG),2026-03-31,84,126,126,1,700 MW solar. ID cell also lists ESS 350 MW. Do not add
+0230700009,1050,Khavda-III,2026-02-15,96,136,137,1,Capacity indicated as 1050 in MW column
+2200000298,300,Indore,2026-03-31,103,147,147,1,DTL target 31 Aug 2026 and generation target 30 Sep 2026

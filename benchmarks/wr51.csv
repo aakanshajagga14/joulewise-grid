@@ -1,0 +1,14 @@
+application_id,mw,station,kind,event_date,row,id_page,date_page,letter_date,review
+2200000086,100,Pachora,schedule,2026-04-15,45,68,68,,Power evacuation under T-GNA on margins is separate
+2200000342,81,Pachora,schedule,2026-04-15,45,68,69,,Power evacuation under T-GNA on margins is separate
+2200000356,76.8,Pachora,schedule,2026-04-15,46,69,69,,Decimal MW
+2200000404,186,Pachora,schedule,2026-04-15,47,71,71,,Capacity and name on p70
+1200002678,417,Khavda-I,schedule,2026-10-01,60,90,92,,500 MW transfer belongs to 1083 MW tranche
+230700006,1000,Khavda-I,effective,2026-03-08,62,96,97,2026-03-06,Letter and effective date on p96
+0230700007,1000,Khavda-I,effective,2026-03-08,63,98,99,2026-03-06,Letter and effective date on p98
+0230700008,1050,Khavda-I,effective,2026-03-08,64,100,101,2026-03-06,Letter and effective date on p100. Separate 250 MW excluded
+0230700005,1000,Khavda-II,schedule,2026-06-30,69,109,109,,400 MW generation commissioned separately
+2200001148,300,Solapur (PG),effective,2026-03-31,89,144,144,2026-03-27,GNA made effective
+2200001158,700,Solapur (PG),effective,2026-03-31,90,145,145,2026-03-27,GNA made effective
+0230700009,1050,Khavda-III,effective,2026-03-08,101,155,156,2026-03-06,Letter on p154 continues p155
+2200000298,300,Indore,conditional,,108,166,167,,Effective two days after bay DOCO received
