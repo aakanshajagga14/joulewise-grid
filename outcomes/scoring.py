@@ -7,7 +7,8 @@ import json, csv, os, re
 
 def key(station):
     x=re.sub(r'[^a-z0-9]','',station.lower())
-    return re.sub(r'(poolingstation|pgcil|ps|ss|pg)$','',x)
+    x=re.sub(r'(?:ps|ss)(?=sec[ivx0-9]+$)','',x)
+    return re.sub(r'(poolingstation|pgcil|pgss|ps|ss|pg)$','',x)
 
 
 def load_seen():
@@ -19,7 +20,47 @@ def same(row, base):
     return row['mw']==base['mw'] and row['region']==base['region'] and key(row['station'])==key(base['station'])
 
 
+def alias_map(data):
+    # One-to-one only. Never allow multiple primary IDs for a legacy ID.
+    forward=defaultdict(set)
+    reverse=defaultdict(set)
+    primary=set()
+    for doc in data:
+        if doc['kind']!='register' or doc.get('upload','9999')>'2026-11-30':
+            continue
+        for row in doc['rows']:
+            app=row['app']
+            primary.add(app)
+            if row.get('alias') and row['alias']!=app:
+                forward[row['alias']].add(app)
+                reverse[app].add(row['alias'])
+    return {a:p for a,ids in forward.items() if len(ids)==1 and a not in primary
+            for p in ids if len(reverse[p])==1}
+
+
+def transitions(bucket):
+    # Separate inventory. An interval cannot supply an actual date for MAE.
+    out=[]
+    for app,h in sorted(bucket.items()):
+        obs=[r for r in h['register'] if r.get('asof') and r['asof']<=r['issued']]
+        no=[x for x in obs if x['status']=='noteffective']
+        yes=[x for x in obs if x['status']=='effective']
+        if not no or not yes:
+            continue
+        left=max(no,key=lambda x:x['asof'])
+        right=min(yes,key=lambda x:x['asof'])
+        if not all(same(r,left) for r in obs) or not key(left['station']):
+            continue
+        if left['asof']>=right['asof'] or left['issued']>=right['issued'] or left['ref'].split('#')[0]==right['ref'].split('#')[0]:
+            continue
+        out.append(dict(app=app,station=left['station'],mw=left['mw'],region=left['region'],
+                        last_negative=left['asof'],first_positive=right['asof'],
+                        negative_ref=left['ref'],positive_ref=right['ref']))
+    return out
+
+
 def records(data):
+    aliases=alias_map(data)
     bucket=defaultdict(lambda:defaultdict(list))
     notes=[]
     for doc in data:
@@ -30,10 +71,10 @@ def records(data):
             if doc['kind']=='jcc':
                 notes.append(x)
             else:
-                bucket[r['app']][doc['kind']].append(x)
+                bucket[aliases.get(r['app'],r['app'])][doc['kind']].append(x)
     for r in notes:
         if len(r['ids'])==1 and r['event']<=r['issued'] and r.get('mw') and r.get('region'):
-            bucket[r['ids'][0]]['letter'].append(r)
+            bucket[aliases.get(r['ids'][0],r['ids'][0])]['letter'].append(r)
     return bucket
 
 
@@ -47,17 +88,19 @@ def build(data,seen):
             continue
         base=eligible[0]
         issued=base['issued']
+        if not key(base['station']):
+            continue
         if any((not same(x,base) or x['event']!=base['event']) for x in options if x['issued']==issued):
             continue
         if any(r['issued']<=issued and r['status']=='effective' for r in h['register']):
             continue
-        known=app in seen or app in {'2200000142','2200000039','2200000030','1200003122','1200002483','1200002501','1200002359','1200002676','1200002471','1200003586','1200003587','1200003843','1200002428'} or base['station'].startswith(('fatehgarh','gadag'))
+        known=app in seen or base['app'] in seen or app in {'2200000142','2200000039','2200000030','1200003122','1200002483','1200002501','1200002359','1200002676','1200002471','1200003586','1200003587','1200003843','1200002428'} or base['station'].startswith(('fatehgarh','gadag'))
         cohort='known' if known else 'test' if issued>='2026-01-01' else 'earlier'
         target=date.fromisoformat(base['event'])
         pred=target+timedelta(days=30)
-        row=dict(app=app,region=base['region'],station=base['station'],mw=base['mw'],cohort=cohort,
+        row=dict(app=app,forecast_id=base['app'],region=base['region'],station=base['station'],mw=base['mw'],cohort=cohort,
                  issued=issued,official=target.isoformat(),challenger=pred.isoformat(),
-                 forecast=base['ref'],status_first_observed='',prior_negative='',method='',state='unresolved',status_ref='',date_ref='',actual='',
+                 forecast=base['ref'],status_first_observed='',first_positive_asof='',prior_negative='',candidate_date='',candidate_ref='',method='',state='unresolved',status_ref='',date_ref='',actual='',
                  official_error=None,challenger_error=None)
         out.append(row)
         positive=sorted((x for x in h['register'] if same(x,base) and x['issued']>issued
@@ -67,6 +110,7 @@ def build(data,seen):
         first=positive[0]
         row.update(state='status_only',status_ref=first['ref'])
         row['status_first_observed']=first['issued']
+        row['first_positive_asof']=first.get('asof','')
         prior=[x.get('asof','') for x in h['register'] if same(x,base) and x['status']=='noteffective'
                and x.get('asof','')<first.get('asof','')]
         row['prior_negative']=max(prior,default='')
@@ -76,7 +120,7 @@ def build(data,seen):
             continue
         audit=[r for r in h['audit'] if same(r,base) and r['status']=='effective' and r['event']<=min(r['issued'],r.get('asof','9999'))]
         # A letter has an ID but may refer to another tranche. Limit to stable capacities.
-        stable=all(r['mw']==base['mw'] and r['region']==base['region'] for r in h['register']+h['forecast'])
+        stable=all(same(r,base) for r in h['register']+h['forecast'])
         letters=[r for r in h['letter'] if r['region']==base['region'] and r['mw']==base['mw']
                  and (not r.get('station') or key(r['station'])==key(base['station']))]
         events=audit+(letters if stable else [])
@@ -94,9 +138,13 @@ def build(data,seen):
         if first.get('asof','9999')<d:
             row['state']='timing_review'
             continue
+        direct=[r for r in events if r.get('station') and key(r['station'])==key(base['station'])]
+        if not direct:
+            row.update(state='station_review',candidate_date=d,candidate_ref=events[0]['ref'])
+            continue
         row['method']='compliance + register' if audit else 'minutes + register'
         actual=date.fromisoformat(d)
-        row.update(state='matched',date_ref=events[0]['ref'],actual=d,
+        row.update(state='matched',date_ref=direct[0]['ref'],actual=d,
                    official_error=abs((actual-target).days),challenger_error=abs((actual-pred).days))
     return out
 
@@ -119,7 +167,33 @@ def metrics(rows):
 
 
 def report(data, output):
+    bucket=records(data)
+    changes=transitions(bucket)
     rows=build(data,load_seen())
+    ids={r['app'] for r in rows}
+    overlap=sum(r['app'] in ids for r in changes)
+    print('TRANSITIONS',len(changes),'eligible overlap',overlap,'alias mappings',len(alias_map(data)))
+    if changes:
+        with (output/'status_changes.csv').open('w',encoding='utf-8',newline='') as f:
+            writer=csv.DictWriter(f,fieldnames=list(changes[0]))
+            writer.writeheader()
+            writer.writerows(changes)
+    gaps=Counter()
+    names=Counter()
+    for row in rows:
+        if row['status_ref']:
+            continue
+        obs=bucket[row['app']]['register']
+        yes=[x for x in obs if x['status']=='effective' and x['issued']>row['issued']]
+        same_mw=[x for x in yes if x['mw']==row['mw'] and x['region']==row['region']]
+        state='missing_id' if not obs else 'no_positive' if not yes else 'mw_or_region' if not same_mw else 'station_or_time'
+        gaps[state]+=1
+        if same_mw:
+            names[(row['station'],same_mw[-1]['station'])]+=1
+    print('UNRESOLVED',dict(gaps),names.most_common(14))
+    for r in rows:
+        if r['actual'] or r['candidate_date']:
+            print('EVIDENCE',r['app'],r['state'],r['cohort'],r['station'],r['mw'],r['official'],r['actual'] or r['candidate_date'],r['forecast'],r['status_ref'],r['date_ref'] or r['candidate_ref'])
     all_metrics={'all':metrics(rows)}
     all_metrics.update({group:metrics([r for r in rows if r['cohort']==group])
                         for group in ('earlier','known','test')})
@@ -130,6 +204,9 @@ def report(data, output):
         print('METRIC',group,json.dumps(m))
         messages.append(('| '+group+' | {eligible} | {effective_status} | {dated} | {baseline} | {challenger} | {relative_improvement} |').format(**m).replace('None','n/a'))
     test=all_metrics['test']
+    all_metrics['register_inventory']=dict(transitions=len(changes),eligible_overlap=overlap)
+    messages+=['', f"Across the full register, {len(changes)} applications changed from Not effective to Effective. Of these, {overlap} overlap the forecast cohort. These counts are separate and cannot be added to the dated cases.",
+               '', f"{all_metrics['all']['by_state'].get('station_review',0)} candidate dates need station confirmation. Excluded from MAE."]
     messages+=['', 'Held-out target met' if test['target_achieved'] else 'Held-out target not met.',
                '', 'Only the test row evaluates the target. The unit is one application. Lower MAE in days is better. A negative gain means the buffer did worse.',
                '', 'Dates require a matched Effective status and separate dated evidence. Register-only outcomes are never imputed. Missing outcomes and shared station events limit interpretation.',
