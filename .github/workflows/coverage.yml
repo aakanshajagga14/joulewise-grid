@@ -1,0 +1,72 @@
+name: CTUIL evidence coverage
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/coverage.yml']
+permissions:
+  contents: read
+jobs:
+  survey:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install -r requirements-live.txt
+          command -v pdftotext || (sudo apt-get update -qq && sudo apt-get install -y poppler-utils)
+      - name: Survey public evidence
+        run: |
+          python -u - <<'PY'
+          from playwright.sync_api import sync_playwright
+          from ingest.sources import CTUIL, MINUTES
+          from ingest.pipeline import download
+          from ingest.sources import Source
+          import concurrent.futures, re, subprocess, time, json
+          from urllib.parse import urljoin, quote
+          links = {}
+          with sync_playwright() as engine:
+              browser = engine.chromium.launch(channel='chrome')
+              page = browser.new_page()
+              page.goto(CTUIL, wait_until='load', timeout=75000)
+              for region in ['Western Region JCC','Northern Region JCC','Southern Region JCC','Eastern Region JCC','North-Eastern Region JCC']:
+                  try:
+                      a = page.get_by_role('link', name=region, exact=True)
+                      if region.startswith('Southern'):
+                          a = page.get_by_role('link', name=re.compile(r'Southern Region JCC'))
+                      a.first.click(timeout=12000)
+                      page.wait_for_timeout(1400)
+                      table = page.locator('table:visible').filter(has_text='Notice')
+                      rows = table.locator('tr:visible').evaluate_all("rows => rows.map(r => [r.innerText, Array.from(r.querySelectorAll('a[href]'), a=>a.href)])")
+                      for text, hrefs in rows:
+                          url = next((u for u in hrefs if MINUTES in u), None)
+                          d = re.search(r'\d\d[-.]\d\d[-.]20\d\d', text)
+                          if url and d and d[0][-4:] >= '2023':
+                              links.setdefault(region,[]).append((d[0], url))
+                      print('INDEX',region, json.dumps(links.get(region,[])))
+                  except Exception as e:
+                      print('SKIP',region, type(e).__name__)
+              browser.close()
+
+          def survey(pair):
+              region, url = pair
+              try:
+                  raw=download(Source('ctuil','survey',url))
+                  txt=subprocess.run(['pdftotext','-layout','-','-'],input=raw,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,check=True,timeout=75).stdout.decode('utf8','replace')
+                  flat=' '.join(txt.lower().split())
+                  terms=['likely','operationali','effectiv','w.e.f','letter dated','connectivity','appl','commissioned']
+                  print('PROFILE',region,url.split('/')[-1],len(raw),txt.count(chr(12)),len(set(re.findall(r'(?<!\d)[012]\d{8,9}(?!\d)',flat))),[flat.count(w) for w in terms], flush=True)
+              except Exception as e:
+                  print('MISSING',region,url,type(e).__name__)
+              time.sleep(1)
+
+          with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+              list(pool.map(survey,[(k,v[i][1]) for k,v in links.items() for i in [0, min(4,len(v)-1)] if v]))
+          if not links:
+              raise SystemExit('No archive entries')
+          PY
