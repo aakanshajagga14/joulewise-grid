@@ -4,6 +4,7 @@ import calendar
 from cells import grid, jcc_rows
 from scoring import report
 import hashlib
+import os
 import json
 import re
 import time
@@ -258,6 +259,30 @@ def load(item):
         return dict(kind=kind,label=label,url=url,failed=True,rows=[])
 
 
+def recover(root):
+    # Restore only data from a validated run of this same workflow. Never execute artifact code.
+    if not (root/'schema.txt').is_file() or (root/'schema.txt').read_text().strip()!='ctuil-observations-v1':
+        raise ValueError('Incompatible snapshot. Start a fresh collection.')
+    data=json.loads((root/'observations.json').read_text(encoding='utf-8'))
+    if not data or len({doc['url'] for doc in data})!=len(data):
+        raise ValueError('Empty or duplicate source list')
+    missing=[]
+    for i,doc in enumerate(data):
+        url=urlsplit(doc['url'])
+        if (url.scheme!='https' or url.netloc not in ('www.ctuil.in','ctuil.in') or
+                not url.path.startswith('/uploads/') or doc['kind'] not in ('forecast','register','audit','jcc')):
+            raise ValueError('Unexpected source')
+        if doc.get('failed'):
+            missing.append(i)
+        elif not re.fullmatch('[0-9a-f]{64}',doc['sha256']):
+            raise ValueError('Missing source digest')
+    print('RESTORE',len(data)-len(missing),'reports, retrying',len(missing))
+    for i in missing:
+        doc=data[i]
+        data[i]=load((doc['kind'],doc['label'],doc['url']))
+    return data
+
+
 def collect():
     inputs=[]
     for kind,path in [('forecast','regenerators'),('register','gna2022updates'),('audit','Revocation')]:
@@ -281,7 +306,18 @@ def collect():
 
 if __name__=='__main__':
     OUT.mkdir(exist_ok=True)
-    data=collect()
+    previous=os.getenv('PRIOR_RUN','')
+    data=recover(Path('previous')) if previous else collect()
+    failed=sum(bool(item.get('failed')) for item in data)
+    print('FINAL DOWNLOAD FAILURES',failed)
+    (OUT/'schema.txt').write_text('ctuil-observations-v1')
+    if previous:
+        (OUT/'replay.json').write_text(json.dumps(dict(parent=previous,failed=failed)))
+    if os.environ.get('GITHUB_STEP_SUMMARY'):
+        with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as fp:
+            fp.write(f"Source reports available: {len(data)-failed}/{len(data)}. Source download or parser failures: {failed}.\n\n")
+            if previous:
+                fp.write(f"Reused derived observations from run {previous}. Retried failed sources only.\n\n")
     for kind in ('forecast','register','audit','jcc'):
         src=[s for s in data if s['kind']==kind]
         print('COVERAGE',kind, len(src),'sources',sum(bool(s['rows']) for s in src),'usable',sum(len(s['rows']) for s in src),'rows')
