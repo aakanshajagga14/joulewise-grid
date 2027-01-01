@@ -1,6 +1,12 @@
 """Synthetic source and linkage checks for the hosted replay."""
 import unittest
-from history import compact, day, layout, match, number
+from history import compact, day, layout, number
+from scoring import build, metrics
+from cells import clauses
+
+
+def match(data):
+    return build(data,set())
 
 
 def sample(extra=()):
@@ -52,3 +58,38 @@ class HistoryTests(unittest.TestCase):
     def test_preexisting_effectiveness_excluded(self):
         data=sample([(('register','2025-12-31'),dict(status='effective'))])
         self.assertEqual(match(data),[])
+
+    def test_station_mismatch(self):
+        data=sample()
+        data[-1]['rows'][0]['station']='different'
+        self.assertEqual(match(data)[0]['state'],'status_only')
+
+    def test_later_revision_never_removes_original(self):
+        items=sample([(('forecast','2026-04-15'),dict(mw='50',event='2026-07-01'))])
+        self.assertEqual(match(items)[0]['official'],'2026-03-31')
+
+    def test_report_unavailable_at_cutoff(self):
+        data=sample()
+        data[-1]['upload']='2026-12-01'
+        self.assertEqual(match(data)[0]['state'],'status_only')
+
+    def test_unconfirmed_mw(self):
+        data=sample()[:-1]
+        data.append(dict(kind='jcc',upload='2026-07-01',url='https://ctuil.in/letter.pdf',
+                         rows=[dict(ids=['0123456789'],region='WR',page=3,event='2026-04-30')]))
+        self.assertEqual(match(data)[0]['state'],'status_only')
+
+    def test_language(self):
+        for text, expected in [('CTU has made effective the Connectivity for 600MW w.e.f. 02.01.2026','600'),
+                               ('65MW: made effective w.e.f. 02.01.2026','65'),
+                               ('Connectivity effective w.e.f. 02.01.2026','')]:
+            self.assertEqual(list(clauses(text,day)),[(expected,'2026-01-02')])
+        self.assertEqual(list(clauses('Proposed Connectivity effective from 03.02.2026',day)),[])
+
+    def test_gates(self):
+        r=match(sample())[0]
+        self.assertEqual((r['official_error'],r['challenger_error']),(30,0))
+        self.assertFalse(metrics([r])['target_achieved'])
+        self.assertIsNone(metrics([])['relative_improvement'])
+        r['official_error']=0
+        self.assertIsNone(metrics([r])['relative_improvement'])
