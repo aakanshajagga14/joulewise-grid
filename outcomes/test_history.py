@@ -1,8 +1,8 @@
 """Synthetic source and linkage checks for the hosted replay."""
 import unittest
-from history import compact, day, layout, number
-from scoring import build, metrics
-from cells import clauses
+from history import compact, day, layout, number, connectivity_alias
+from scoring import build, metrics, key, records, transitions, alias_map
+from cells import clauses, applicant_id, applicant_column
 
 
 def match(data):
@@ -93,3 +93,56 @@ class HistoryTests(unittest.TestCase):
         self.assertIsNone(metrics([])['relative_improvement'])
         r['official_error']=0
         self.assertIsNone(metrics([r])['relative_improvement'])
+
+
+    def test_header_versions(self):
+        cols=['applicationid','region','substation','connectivitymw']
+        for header in ('status','statuseffectiveparteffectivetobemadeeffective'):
+            self.assertEqual(layout(cols+[header],'register')['status'],4)
+        cols=cols[:3]+['connectivitystatus','connectivitygnamadeeffectivetobemadeeffectivemw']
+        date='dateofconnectivitygnamadeeffectivetobemadeeffective'
+        self.assertEqual(layout(cols+[date],'audit')['event'],5)
+        for dates in ([date,date],['expected'+date],['dateofconnectivitygnatobemadeeffective']):
+            self.assertIsNone(layout(cols+dates,'audit'))
+
+    def test_parent_and_secondary_ids(self):
+        self.assertEqual(applicant_id('1200000001 (33 MW out of 60MW 1200000002)'),'1200000001')
+        self.assertEqual(applicant_id('1200000001 LTA 1200000002'),'1200000001')
+        self.assertEqual(applicant_id('1200000001 / 1200000002'),'')
+        self.assertEqual(applicant_id('LTA 1200000002'),'')
+        self.assertEqual(applicant_column(['1','ABC PS','Connectivity Appl No. 1200000001','50MW'],'SR'),2)
+
+    def test_legacy_aliases(self):
+        name='Connectivity: 123456789, LTA: 987654321'
+        self.assertEqual(connectivity_alias('Deemed GNA to gen',name),'123456789')
+        self.assertEqual(connectivity_alias('Main',name),'')
+        self.assertEqual(connectivity_alias('Deemed GNA',name+' Connectivity: 123456788'),'')
+        data=sample()
+        data[1]['rows'][0]['alias']='123456789'
+        self.assertEqual(alias_map(data),{'123456789':'0123456789'})
+        data[2]['rows'][0].update(alias='123456789',app='0123456788')
+        self.assertFalse(alias_map(data))
+
+    def test_section_number(self):
+        self.assertEqual(key('ABC PS (Sec-II)'),key('ABC (Sec-II)'))
+        self.assertNotEqual(key('ABC PS (Sec-I)'),key('ABC (Sec-II)'))
+
+    def test_status_boundaries(self):
+        data=sample()[:3]
+        data[1]['rows'][0]['asof']='2026-01-31'
+        data[2]['rows'][0]['asof']='2026-05-31'
+        data[2]['url']='https://ctuil.in/other.pdf'
+        self.assertEqual(len(transitions(records(data))),1)
+        self.assertFalse(match(data)[0]['actual'])
+        data[1]['rows'][0]['station']='other'
+        self.assertFalse(transitions(records(data)))
+
+    def test_station_evidence(self):
+        data=sample()[:-1]
+        letter=dict(ids=['0123456789'],mw='76.8',region='WR',page=2,event='2026-04-30',station='')
+        data.append(dict(kind='jcc',upload='2026-07-01',url='https://ctuil.in/letter.pdf',rows=[letter]))
+        row=match(data)[0]
+        self.assertEqual(row['state'],'station_review')
+        self.assertFalse(row['actual'])
+        letter['station']='abc'
+        self.assertEqual(match(data)[0]['state'],'matched')
