@@ -1,11 +1,18 @@
 name: Connection history
 on:
   workflow_dispatch:
+    inputs:
+      previous_run:
+        description: 'Optional earlier run ID to retry failed reports. Leave empty for fresh collection.'
+        type: string
+        required: false
+        default: ''
   push:
     branches: [main]
     paths: ['outcomes/**', '.github/workflows/history.yml']
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: ctuil-historical-replay
   cancel-in-progress: false
@@ -13,6 +20,8 @@ jobs:
   history:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      PRIOR_RUN: ${{ inputs.previous_run || '' }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -25,6 +34,23 @@ jobs:
           python -m pip install beautifulsoup4==4.14.3 requests==2.32.5 pymupdf==1.26.7
           command -v pdftotext || (sudo apt-get update -qq && sudo apt-get install -y poppler-utils)
       - run: python -m unittest discover -s outcomes -v
+      - name: Restore derived data from a successful main run of this workflow
+        if: env.PRIOR_RUN != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$PRIOR_RUN" =~ ^[1-9][0-9]{0,17}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PRIOR_RUN" > "$RUNNER_TEMP/source.json"
+          jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .conclusion == "success" and .head_branch == "main" and .head_repository.full_name == $repo and
+            .path == ".github/workflows/history.yml" and (.event == "push" or .event == "workflow_dispatch")
+          ' "$RUNNER_TEMP/source.json" > /dev/null
+          gh run download "$PRIOR_RUN" --repo "$GITHUB_REPOSITORY" --name outcome-ledger --dir previous
+          # First v1 snapshot predates the schema marker.
+          if [[ "$(jq -r .head_sha "$RUNNER_TEMP/source.json")" == "9d9cc9a921cb51fcb970caec4e82cade8642f7e8" ]]; then
+            echo ctuil-observations-v1 > previous/schema.txt
+          fi
       - name: Collect public evidence in memory
         run: python -u outcomes/history.py
       - name: Retain only derived evidence and metrics
@@ -35,5 +61,6 @@ jobs:
             results/*.json
             results/*.csv
             results/*.md
+            results/schema.txt
           retention-days: 30
           if-no-files-found: error
