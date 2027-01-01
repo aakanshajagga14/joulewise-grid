@@ -12,7 +12,7 @@ def match(data):
 def sample(extra=()):
     def doc(kind, stamp, **changes):
         r=dict(app='0123456789', station='abc', mw='76.8', region='WR', page=1,
-               event='', status='')
+               event='', status='', asof=stamp)
         r.update(changes)
         return dict(kind=kind, upload=stamp, url='https://ctuil.in/test.pdf',rows=[r])
     return [doc('forecast','2026-01-01',event='2026-03-31'),
@@ -146,3 +146,16 @@ class HistoryTests(unittest.TestCase):
         self.assertFalse(row['actual'])
         letter['station']='abc'
         self.assertEqual(match(data)[0]['state'],'matched')
+
+    def test_future_register_not_evidence(self):
+        data=sample()
+        data[2]['rows'][0]['asof']='2026-06-30'
+        self.assertEqual(match(data)[0]['state'],'unresolved')
+        self.assertEqual(metrics(match(data))['status_transitions'],0)
+
+    def test_status_count_is_inventory_intersection(self):
+        data=sample()
+        self.assertEqual(metrics(match(data))['status_transitions'],0)
+        data[2]['url']='https://ctuil.in/new_register.pdf'
+        self.assertEqual(metrics(match(data))['status_transitions'],1)
+        self.assertEqual(build(data,{'123456789'})[0]['cohort'],'known')
