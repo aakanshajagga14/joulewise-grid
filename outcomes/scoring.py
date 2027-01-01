@@ -11,6 +11,11 @@ def key(station):
     return re.sub(r'(poolingstation|pgcil|pgss|ps|ss|pg)$','',x)
 
 
+def pilot_match(app,seen):
+    # Padded IDs only expand the exclusion set, never positive matches.
+    return app.lstrip('0') in {x.lstrip('0') for x in seen}
+
+
 def load_seen():
     with open('benchmarks/wr50.csv',encoding='utf8') as f:
         return {r['application_id'] for r in csv.DictReader(f)}
@@ -18,6 +23,10 @@ def load_seen():
 
 def same(row, base):
     return row['mw']==base['mw'] and row['region']==base['region'] and key(row['station'])==key(base['station'])
+
+
+def valid_period(row,doc):
+    return bool(row.get('asof')) and row['asof']<=doc['upload']
 
 
 def alias_map(data):
@@ -29,6 +38,8 @@ def alias_map(data):
         if doc['kind']!='register' or doc.get('upload','9999')>'2026-11-30':
             continue
         for row in doc['rows']:
+            if not valid_period(row,doc):
+                continue
             app=row['app']
             primary.add(app)
             if row.get('alias') and row['alias']!=app:
@@ -67,6 +78,8 @@ def records(data):
         if doc.get('upload','9999')>'2026-11-30':
             continue
         for r in doc['rows']:
+            if doc['kind']=='register' and not valid_period(r,doc):
+                continue
             x=dict(r,issued=doc['upload'],edition=doc.get('label',''),ref=doc['url']+'#page='+str(r['page']))
             if doc['kind']=='jcc':
                 notes.append(x)
@@ -80,7 +93,9 @@ def records(data):
 
 def build(data,seen):
     out=[]
-    for app, h in sorted(records(data).items()):
+    bucket=records(data)
+    changes={r['app'] for r in transitions(bucket)}
+    for app, h in sorted(bucket.items()):
         options=sorted(h['forecast'],key=lambda x:x['issued'])
         eligible=[x for x in options if x['event']<='2026-08-31' and
                   7<=(date.fromisoformat(x['event'])-date.fromisoformat(x['issued'])).days<=180]
@@ -94,11 +109,11 @@ def build(data,seen):
             continue
         if any(r['issued']<=issued and r['status']=='effective' for r in h['register']):
             continue
-        known=app in seen or base['app'] in seen or app in {'2200000142','2200000039','2200000030','1200003122','1200002483','1200002501','1200002359','1200002676','1200002471','1200003586','1200003587','1200003843','1200002428'} or base['station'].startswith(('fatehgarh','gadag'))
+        known=pilot_match(app,seen) or pilot_match(base['app'],seen) or app in {'2200000142','2200000039','2200000030','1200003122','1200002483','1200002501','1200002359','1200002676','1200002471','1200003586','1200003587','1200003843','1200002428'} or base['station'].startswith(('fatehgarh','gadag'))
         cohort='known' if known else 'test' if issued>='2026-01-01' else 'earlier'
         target=date.fromisoformat(base['event'])
         pred=target+timedelta(days=30)
-        row=dict(app=app,forecast_id=base['app'],region=base['region'],station=base['station'],mw=base['mw'],cohort=cohort,
+        row=dict(app=app,register_transition=app in changes,forecast_id=base['app'],region=base['region'],station=base['station'],mw=base['mw'],cohort=cohort,
                  issued=issued,official=target.isoformat(),challenger=pred.isoformat(),
                  forecast=base['ref'],status_first_observed='',first_positive_asof='',prior_negative='',candidate_date='',candidate_ref='',method='',state='unresolved',status_ref='',date_ref='',actual='',
                  official_error=None,challenger_error=None)
@@ -114,7 +129,7 @@ def build(data,seen):
         prior=[x.get('asof','') for x in h['register'] if same(x,base) and x['status']=='noteffective'
                and x.get('asof','')<first.get('asof','')]
         row['prior_negative']=max(prior,default='')
-        if any(same(x,base) and x['status']=='noteffective' and x.get('asof','')>first.get('asof','9999')
+        if any(same(x,base) and x['status']=='noteffective' and x.get('asof','')>=first.get('asof','9999')
                for x in h['register']):
             row['state']='status_conflict'
             continue
@@ -156,7 +171,7 @@ def metrics(rows):
     candidate=sum(r['challenger_error'] for r in dated)
     confirmed=[r for r in rows if r['status_ref'] and r['state']!='status_conflict']
     return dict(eligible=len(rows),effective_status=len(confirmed),
-                status_transitions=sum(bool(r['prior_negative']) for r in confirmed),
+                status_transitions=sum(r['register_transition'] for r in rows),
                 by_state=dict(Counter(r['state'] for r in rows)),dated=n,
                 dated_mw=float(sum(Decimal(r['mw']) for r in dated)),
                 dates=len({r['actual'] for r in dated}),stations=len({key(r['station']) for r in dated}),
